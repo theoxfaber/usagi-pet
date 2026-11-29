@@ -23,6 +23,12 @@ enum PetSize: CGFloat {
     case large = 190
 }
 
+enum PetChonk: CGFloat {
+    case normal = 1.0
+    case fat = 1.26
+    case megaFat = 1.52
+}
+
 struct Particle {
     let text: String
     var x: CGFloat
@@ -117,6 +123,7 @@ final class PetView: NSView {
     var bubbleAlpha: CGFloat = 0.0
     var particles: [Particle] = []
     var petSize: CGFloat = PetSize.medium.rawValue
+    var chonkFactor: CGFloat = PetChonk.normal.rawValue
     var showHeadphones = false
     var showWaterCup = false
 
@@ -134,7 +141,7 @@ final class PetView: NSView {
     override var isFlipped: Bool { false }
 
     private func spriteRect() -> NSRect {
-        let drawW = petSize * squashX
+        let drawW = petSize * chonkFactor * squashX
         let drawH = petSize * squashY
         let centerX = bounds.midX
         let baseY: CGFloat = 10 + bobY
@@ -210,13 +217,13 @@ final class PetView: NSView {
 
         guard let img = currentAsset?.image else { return }
 
-        let drawW = petSize * squashX
+        let drawW = petSize * chonkFactor * squashX
         let drawH = petSize * squashY
         let centerX = bounds.midX
         let baseY: CGFloat = 10 + bobY
 
         // Soft shadow under Usagi
-        let shadowW = petSize * 0.54 * squashX
+        let shadowW = petSize * chonkFactor * 0.54 * squashX
         let shadowH = max(6, petSize * 0.09)
         let shadowRect = NSRect(x: centerX - shadowW / 2, y: 6, width: shadowW, height: shadowH)
         NSColor(calibratedWhite: 0.1, alpha: 0.18).setFill()
@@ -381,6 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         set { defaults.set(newValue, forKey: "quietMode") }
     }
     private var currentSize: PetSize = .medium
+    private var currentChonk: PetChonk = .normal
 
     private var bubbleTimer: TimeInterval = 0
     private var bubbleLockedUntil: TimeInterval = 0
@@ -468,9 +476,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func windowDimensions(for size: PetSize) -> NSSize {
+    private func windowDimensions(for size: PetSize, chonk: PetChonk) -> NSSize {
         let s = size.rawValue
-        return NSSize(width: max(250, s * 1.9), height: s + 64)
+        return NSSize(width: max(250, s * chonk.rawValue * 1.9), height: s + 64)
     }
 
     private func setupPanel() {
@@ -479,8 +487,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             else if saved == "large" { currentSize = .large }
             else { currentSize = .medium }
         }
+        if let savedChonk = defaults.string(forKey: "petChonk") {
+            if savedChonk == "fat" { currentChonk = .fat }
+            else if savedChonk == "megaFat" { currentChonk = .megaFat }
+            else { currentChonk = .normal }
+        }
 
-        let dims = windowDimensions(for: currentSize)
+        let dims = windowDimensions(for: currentSize, chonk: currentChonk)
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         posX = screenFrame.midX - dims.width / 2
         posY = screenFrame.minY
@@ -502,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         petView = PetView(frame: NSRect(origin: .zero, size: dims))
         petView.petSize = currentSize.rawValue
+        petView.chonkFactor = currentChonk.rawValue
         petView.currentAsset = sprites[.idle]
 
         petView.onPetClicked = { [weak self] in self?.handlePetClick() }
@@ -566,6 +580,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sizeItem = NSMenuItem(title: "Size", action: nil, keyEquivalent: "")
         sizeItem.submenu = sizeSub
         menu.addItem(sizeItem)
+
+        let chonkSub = NSMenu()
+        let cNorm = makeItem("Normal", #selector(setChonkNormal))
+        let cFat = makeItem("Fat", #selector(setChonkFat))
+        let cMega = makeItem("Mega Fat", #selector(setChonkMegaFat))
+        cNorm.state = currentChonk == .normal ? .on : .off
+        cFat.state = currentChonk == .fat ? .on : .off
+        cMega.state = currentChonk == .megaFat ? .on : .off
+        chonkSub.addItem(cNorm)
+        chonkSub.addItem(cFat)
+        chonkSub.addItem(cMega)
+        let chonkItem = NSMenuItem(title: "Chonk", action: nil, keyEquivalent: "")
+        chonkItem.submenu = chonkSub
+        menu.addItem(chonkItem)
 
         let floatItem = makeItem("Float Above Windows", #selector(toggleFloat))
         floatItem.state = floatAboveWindows ? .on : .off
@@ -672,8 +700,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applySize(_ size: PetSize, key: String) {
         currentSize = size
         defaults.set(key, forKey: "petSize")
-        let dims = windowDimensions(for: size)
-        petView.petSize = size.rawValue
+        updatePanelDimensions()
+    }
+
+    @objc private func setChonkNormal() { applyChonk(.normal, key: "normal") }
+    @objc private func setChonkFat() { applyChonk(.fat, key: "fat") }
+    @objc private func setChonkMegaFat() { applyChonk(.megaFat, key: "megaFat") }
+
+    private func applyChonk(_ chonk: PetChonk, key: String) {
+        currentChonk = chonk
+        defaults.set(key, forKey: "petChonk")
+        petView.chonkFactor = chonk.rawValue
+        updatePanelDimensions()
+        petView.squashX = 1.15
+        petView.squashY = 0.88
+    }
+
+    private func updatePanelDimensions() {
+        let dims = windowDimensions(for: currentSize, chonk: currentChonk)
+        petView.petSize = currentSize.rawValue
         petView.frame = NSRect(origin: .zero, size: dims)
         panel.setContentSize(dims)
         clampToScreen()
