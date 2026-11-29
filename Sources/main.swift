@@ -337,6 +337,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
 
     private var sprites: [PetAction: SpriteAsset] = [:]
+    private var idleBlinkAsset: SpriteAsset?
+    private var blinkTimer: TimeInterval = 2.8
+    private var isBlinking = false
     private var voicePlayer: AVAudioPlayer?
 
     private var action: PetAction = .idle
@@ -468,6 +471,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let bitmap = NSBitmapImageRep(data: data)
                 sprites[act] = SpriteAsset(image: img, bitmap: bitmap)
             }
+        }
+        if let blinkURL = bundle.url(forResource: "usagi-idle-blink", withExtension: "png"),
+           let data = try? Data(contentsOf: blinkURL),
+           let img = NSImage(data: data) {
+            idleBlinkAsset = SpriteAsset(image: img, bitmap: NSBitmapImageRep(data: data))
         }
         if let voiceURL = bundle.url(forResource: "usagi-voice", withExtension: "mp3") {
             voicePlayer = try? AVAudioPlayer(contentsOf: voiceURL)
@@ -1139,9 +1147,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // Blink animation when using idle sprite
+        if action == .idle || action == .walk || action == .peek {
+            blinkTimer -= dt
+            if blinkTimer <= 0 {
+                if isBlinking {
+                    isBlinking = false
+                    blinkTimer = Double.random(in: 2.4...4.6)
+                    petView.currentAsset = sprites[action]
+                } else {
+                    isBlinking = true
+                    blinkTimer = 0.16
+                    petView.currentAsset = idleBlinkAsset ?? sprites[action]
+                }
+            }
+        } else if isBlinking {
+            isBlinking = false
+        }
+
         switch action {
         case .idle:
-            petView.bobY = sin(animTime * 2.6) * 2.0
+            let breath = sin(animTime * 2.8)
+            petView.bobY = breath * 2.0
+            petView.squashX += (1.0 + breath * 0.032 - petView.squashX) * min(1, CGFloat(dt) * 10)
+            petView.squashY += (1.0 - breath * 0.032 - petView.squashY) * min(1, CGFloat(dt) * 10)
         case .walk:
             posX += walkDir * walkSpeed * CGFloat(dt)
             if posX <= sf.minX + 8 {
@@ -1153,9 +1182,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 walkDir = -1
                 petView.facingLeft = true
             }
-            let step = abs(sin(animTime * 9.0))
-            petView.bobY = step * 8.0
-            petView.rotationDeg = sin(animTime * 9.0) * 4.5
+            let step = abs(sin(animTime * 9.5))
+            let jiggle = cos(animTime * 19.0)
+            petView.bobY = step * 9.5
+            petView.rotationDeg = sin(animTime * 9.5) * 6.5
+            petView.squashX += (1.0 + jiggle * 0.055 - petView.squashX) * min(1, CGFloat(dt) * 14)
+            petView.squashY += (1.0 - jiggle * 0.055 - petView.squashY) * min(1, CGFloat(dt) * 14)
         case .sleep:
             petView.bobY = sin(animTime * 1.4) * 1.2
             if Int.random(in: 0..<95) == 0 {
