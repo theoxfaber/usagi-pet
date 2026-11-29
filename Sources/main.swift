@@ -29,6 +29,11 @@ enum PetChonk: CGFloat {
     case megaFat = 1.52
 }
 
+enum PetStyle: String {
+    case chonky
+    case normal
+}
+
 struct Particle {
     let text: String
     var x: CGFloat
@@ -336,11 +341,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var petView: PetView!
     private var statusItem: NSStatusItem!
 
-    private var sprites: [PetAction: SpriteAsset] = [:]
-    private var idleBlinkAsset: SpriteAsset?
+    private var normalSprites: [PetAction: SpriteAsset] = [:]
+    private var chonkySprites: [PetAction: SpriteAsset] = [:]
+    private var chonkyBlinkAsset: SpriteAsset?
     private var blinkTimer: TimeInterval = 2.8
     private var isBlinking = false
     private var voicePlayer: AVAudioPlayer?
+
+    private var sprites: [PetAction: SpriteAsset] {
+        currentStyle == .chonky ? chonkySprites : normalSprites
+    }
 
     private var action: PetAction = .idle
     private var actionTimer: TimeInterval = 3.0
@@ -392,6 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private var currentSize: PetSize = .medium
     private var currentChonk: PetChonk = .normal
+    private var currentStyle: PetStyle = .chonky
 
     private var bubbleTimer: TimeInterval = 0
     private var bubbleLockedUntil: TimeInterval = 0
@@ -448,9 +459,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func loadAsset(_ name: String) -> SpriteAsset? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let data = try? Data(contentsOf: url),
+              let img = NSImage(data: data) else {
+            return nil
+        }
+        return SpriteAsset(image: img, bitmap: NSBitmapImageRep(data: data))
+    }
+
     private func loadResources() {
-        let bundle = Bundle.main
-        let mapping: [(PetAction, String)] = [
+        let normalMap: [(PetAction, String)] = [
             (.idle, "usagi-idle"),
             (.walk, "usagi-idle"),
             (.sleep, "usagi-sleep"),
@@ -464,20 +483,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (.hydrate, "usagi-drink"),
             (.music, "usagi-happy"),
         ]
-        for (act, name) in mapping {
-            if let url = bundle.url(forResource: name, withExtension: "png"),
-               let data = try? Data(contentsOf: url),
-               let img = NSImage(data: data) {
-                let bitmap = NSBitmapImageRep(data: data)
-                sprites[act] = SpriteAsset(image: img, bitmap: bitmap)
-            }
+        for (act, name) in normalMap {
+            if let asset = loadAsset(name) { normalSprites[act] = asset }
         }
-        if let blinkURL = bundle.url(forResource: "usagi-idle-blink", withExtension: "png"),
-           let data = try? Data(contentsOf: blinkURL),
-           let img = NSImage(data: data) {
-            idleBlinkAsset = SpriteAsset(image: img, bitmap: NSBitmapImageRep(data: data))
+
+        let chonkyMap: [(PetAction, String)] = [
+            (.idle, "usagi-chonky-idle"),
+            (.walk, "usagi-chonky-idle"),
+            (.sleep, "usagi-chonky-sleep"),
+            (.eat, "usagi-chonky-eat"),
+            (.happy, "usagi-chonky-happy"),
+            (.dangle, "usagi-chonky-dangle"),
+            (.zoomies, "usagi-chonky-happy"),
+            (.spin, "usagi-chonky-happy"),
+            (.roll, "usagi-chonky-idle"),
+            (.peek, "usagi-chonky-idle"),
+            (.hydrate, "usagi-chonky-drink"),
+            (.music, "usagi-chonky-happy"),
+        ]
+        for (act, name) in chonkyMap {
+            if let asset = loadAsset(name) { chonkySprites[act] = asset }
         }
-        if let voiceURL = bundle.url(forResource: "usagi-voice", withExtension: "mp3") {
+
+        chonkyBlinkAsset = loadAsset("usagi-chonky-blink")
+
+        if let voiceURL = Bundle.main.url(forResource: "usagi-voice", withExtension: "mp3") {
             voicePlayer = try? AVAudioPlayer(contentsOf: voiceURL)
             voicePlayer?.volume = 0.45
             voicePlayer?.prepareToPlay()
@@ -499,6 +529,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if savedChonk == "fat" { currentChonk = .fat }
             else if savedChonk == "megaFat" { currentChonk = .megaFat }
             else { currentChonk = .normal }
+        }
+        if let savedStyle = defaults.string(forKey: "petStyle"),
+           let parsed = PetStyle(rawValue: savedStyle) {
+            currentStyle = parsed
         }
 
         let dims = windowDimensions(for: currentSize, chonk: currentChonk)
@@ -574,6 +608,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(actItem)
 
         menu.addItem(.separator())
+
+        let styleSub = NSMenu()
+        let stChonky = makeItem("Chonky Usagi", #selector(setStyleChonky))
+        let stNormal = makeItem("Normal Usagi", #selector(setStyleNormal))
+        stChonky.state = currentStyle == .chonky ? .on : .off
+        stNormal.state = currentStyle == .normal ? .on : .off
+        styleSub.addItem(stChonky)
+        styleSub.addItem(stNormal)
+        let styleItem = NSMenuItem(title: "Style", action: nil, keyEquivalent: "")
+        styleItem.submenu = styleSub
+        menu.addItem(styleItem)
 
         let sizeSub = NSMenu()
         let sSmall = makeItem("Small", #selector(setSizeSmall))
@@ -699,6 +744,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showBubble(NotesStore.randomNote(), duration: 5.0)
         spawnHearts(count: 4)
         playVoice()
+    }
+
+    @objc private func setStyleChonky() { applyStyle(.chonky) }
+    @objc private func setStyleNormal() { applyStyle(.normal) }
+
+    private func applyStyle(_ style: PetStyle) {
+        currentStyle = style
+        defaults.set(style.rawValue, forKey: "petStyle")
+        isBlinking = false
+        petView.currentAsset = sprites[action] ?? sprites[.idle]
+        petView.squashX = 1.15
+        petView.squashY = 0.85
+        statusItem.menu = buildMenu()
     }
 
     @objc private func setSizeSmall() { applySize(.small, key: "small") }
@@ -1147,8 +1205,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Blink animation when using idle sprite
-        if action == .idle || action == .walk || action == .peek {
+        // Blink animation for Chonky Usagi idle/walk/peek
+        if currentStyle == .chonky && (action == .idle || action == .walk || action == .peek) {
             blinkTimer -= dt
             if blinkTimer <= 0 {
                 if isBlinking {
@@ -1158,11 +1216,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     isBlinking = true
                     blinkTimer = 0.16
-                    petView.currentAsset = idleBlinkAsset ?? sprites[action]
+                    petView.currentAsset = chonkyBlinkAsset ?? sprites[action]
                 }
             }
         } else if isBlinking {
             isBlinking = false
+            petView.currentAsset = sprites[action] ?? sprites[.idle]
         }
 
         switch action {
