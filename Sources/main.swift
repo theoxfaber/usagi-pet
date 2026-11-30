@@ -1300,17 +1300,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             petView.squashX += (1.0 + jiggle * 0.055 - petView.squashX) * min(1, CGFloat(dt) * 14)
             petView.squashY += (1.0 - jiggle * 0.055 - petView.squashY) * min(1, CGFloat(dt) * 14)
         case .sleep:
-            petView.bobY = sin(animTime * 1.4) * 1.2
-            if Int.random(in: 0..<95) == 0 {
+            let snore = sin(animTime * 1.6)
+            petView.bobY = snore * 1.2
+            petView.squashX += (1.0 + snore * 0.03 - petView.squashX) * min(1, CGFloat(dt) * 8)
+            petView.squashY += (1.0 - snore * 0.03 - petView.squashY) * min(1, CGFloat(dt) * 8)
+            if Int.random(in: 0..<38) == 0 {
+                let zText = ["z", "Z", "💤"].randomElement()!
                 let p = Particle(
-                    text: "z",
-                    x: petView.bounds.midX + 18,
-                    y: currentSize.rawValue * 0.65,
-                    vx: 8,
-                    vy: 24,
-                    life: 1.4,
-                    maxLife: 1.4,
-                    scale: 0.9
+                    text: zText,
+                    x: petView.bounds.midX + CGFloat.random(in: 14...28),
+                    y: currentSize.rawValue * 0.56,
+                    vx: 10,
+                    vy: 28,
+                    life: 1.5,
+                    maxLife: 1.5,
+                    scale: 0.95
                 )
                 petView.particles.append(p)
             }
