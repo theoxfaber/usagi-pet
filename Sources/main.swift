@@ -15,6 +15,7 @@ enum PetAction: String {
     case peek
     case hydrate
     case music
+    case crush
 }
 
 enum PetSize: CGFloat {
@@ -344,6 +345,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var normalSprites: [PetAction: SpriteAsset] = [:]
     private var chonkySprites: [PetAction: SpriteAsset] = [:]
     private var chonkyBlinkAsset: SpriteAsset?
+    private var chonkyWalk1: SpriteAsset?
+    private var chonkyWalk2: SpriteAsset?
+    private var chonkyEat2: SpriteAsset?
     private var blinkTimer: TimeInterval = 2.8
     private var isBlinking = false
     private var voicePlayer: AVAudioPlayer?
@@ -482,6 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (.peek, "usagi-idle"),
             (.hydrate, "usagi-drink"),
             (.music, "usagi-happy"),
+            (.crush, "usagi-crush"),
         ]
         for (act, name) in normalMap {
             if let asset = loadAsset(name) { normalSprites[act] = asset }
@@ -500,12 +505,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (.peek, "usagi-chonky-idle"),
             (.hydrate, "usagi-chonky-drink"),
             (.music, "usagi-chonky-happy"),
+            (.crush, "usagi-crush"),
         ]
         for (act, name) in chonkyMap {
             if let asset = loadAsset(name) { chonkySprites[act] = asset }
         }
 
         chonkyBlinkAsset = loadAsset("usagi-chonky-blink")
+        chonkyWalk1 = loadAsset("usagi-chonky-walk1")
+        chonkyWalk2 = loadAsset("usagi-chonky-walk2")
+        chonkyEat2 = loadAsset("usagi-chonky-eat2")
 
         if let voiceURL = Bundle.main.url(forResource: "usagi-voice", withExtension: "mp3") {
             voicePlayer = try? AVAudioPlayer(contentsOf: voiceURL)
@@ -603,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         actSub.addItem(makeItem("Feed Strawberry 🍓", #selector(menuEat)))
         actSub.addItem(makeItem("Nap Time", #selector(menuSleep)))
         actSub.addItem(makeItem("naach naach", #selector(menuHappy)))
+        actSub.addItem(makeItem("crushing hachiwara", #selector(menuCrush)))
         let actItem = NSMenuItem(title: "Actions", action: nil, keyEquivalent: "")
         actItem.submenu = actSub
         menu.addItem(actItem)
@@ -738,6 +748,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuMusic() {
         switchAction(.music, duration: 7.0)
         showBubble("yay balle balle", duration: 2.5)
+    }
+    @objc private func menuCrush() {
+        switchAction(.crush, duration: 5.5)
+        showBubble("una!!", duration: 2.0)
+        playVoice()
     }
     @objc private func menuLoveNote() {
         switchAction(.happy, duration: 3.5)
@@ -1099,12 +1114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if roll < 90 {
             switchAction(.zoomies, duration: Double.random(in: 3.0...4.5))
             if !quietMode { showBubble("yayayayayay", duration: 2.0) }
-        } else if roll < 95 {
+        } else if roll < 93 {
             switchAction(.roll, duration: Double.random(in: 3.0...4.5))
             if !quietMode { showBubble("zuiiiiiii", duration: 2.2) }
-        } else {
+        } else if roll < 97 {
             switchAction(.spin, duration: 1.5)
             if !quietMode { showBubble("bwhahahha", duration: 1.8) }
+        } else {
+            switchAction(.crush, duration: 5.0)
         }
     }
 
@@ -1241,6 +1258,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 walkDir = -1
                 petView.facingLeft = true
             }
+            if currentStyle == .chonky && !isBlinking {
+                let stepFrame = Int(animTime * 6.5) % 2 == 0
+                petView.currentAsset = (stepFrame ? chonkyWalk1 : chonkyWalk2) ?? sprites[.walk]
+            }
             let step = abs(sin(animTime * 9.5))
             let jiggle = cos(animTime * 19.0)
             petView.bobY = step * 9.5
@@ -1263,7 +1284,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 petView.particles.append(p)
             }
         case .eat:
-            petView.bobY = abs(sin(animTime * 6.5)) * 2.5
+            if currentStyle == .chonky {
+                let chewFrame = Int(animTime * 4.2) % 2 == 1
+                petView.currentAsset = (chewFrame ? chonkyEat2 : sprites[.eat]) ?? sprites[.eat]
+            }
+            let chew = sin(animTime * 13.0)
+            petView.bobY = abs(chew) * 3.2
+            petView.squashX += (1.0 + chew * 0.06 - petView.squashX) * min(1, CGFloat(dt) * 16)
+            petView.squashY += (1.0 - chew * 0.06 - petView.squashY) * min(1, CGFloat(dt) * 16)
+            if Int.random(in: 0..<60) == 0 {
+                petView.particles.append(Particle(
+                    text: "🍓",
+                    x: petView.bounds.midX + CGFloat.random(in: -20...20),
+                    y: currentSize.rawValue * 0.55,
+                    vx: CGFloat.random(in: -14...14),
+                    vy: 22,
+                    life: 0.85,
+                    maxLife: 0.85,
+                    scale: 0.75
+                ))
+            }
+        case .crush:
+            let slam = abs(sin(animTime * 6.0))
+            petView.bobY = slam * 18.0
+            let impact = max(0, 1.0 - slam * 3.0)
+            petView.squashX += (1.0 + impact * 0.16 - petView.squashX) * min(1, CGFloat(dt) * 18)
+            petView.squashY += (1.0 - impact * 0.16 - petView.squashY) * min(1, CGFloat(dt) * 18)
+            if Int.random(in: 0..<35) == 0 {
+                petView.particles.append(Particle(
+                    text: Bool.random() ? "💥" : "💢",
+                    x: petView.bounds.midX + CGFloat.random(in: 12...36),
+                    y: currentSize.rawValue * 0.45,
+                    vx: CGFloat.random(in: 8...24),
+                    vy: 24,
+                    life: 0.7,
+                    maxLife: 0.7,
+                    scale: 0.85
+                ))
+            }
         case .happy:
             petView.bobY = abs(sin(animTime * 8.0)) * 14.0
             petView.rotationDeg = sin(animTime * 8.0) * 6.0
