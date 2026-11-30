@@ -411,8 +411,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bubbleTimer: TimeInterval = 0
     private var bubbleLockedUntil: TimeInterval = 0
     private var noteCountdown: TimeInterval = 40
+    private var lateNightCheckCountdown: TimeInterval = 18
     private var petStreakCount: Int = 0
     private var lastPetTime: TimeInterval = 0
+    private var sleepWakeCount: Int = 0
+    private var totalPets: Int {
+        get { defaults.integer(forKey: "totalPets") }
+        set { defaults.set(newValue, forKey: "totalPets") }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -887,14 +893,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         petView.squashX = 1.20
         petView.squashY = 0.80
 
+        let wasSleeping = (action == .sleep)
+        if wasSleeping {
+            sleepWakeCount += 1
+            switchAction(.idle, duration: 3.5)
+        }
+
         let now = ProcessInfo.processInfo.systemUptime
         if now - lastPetTime > 7.0 {
             petStreakCount = 0
         }
         lastPetTime = now
         petStreakCount += 1
+        totalPets += 1
 
-        if petStreakCount == 5 {
+        if totalPets % 50 == 0 {
+            spawnHearts(count: 8, customIcons: ["♥️", "💛", "🌸"])
+            switchAction(.happy, duration: 3.5)
+            showBubble("main tuhanu bhot pyaar karda haan ♥️", duration: 4.5, lockFor: 4.2)
+        } else if wasSleeping && sleepWakeCount >= 3 {
+            sleepWakeCount = 0
+            spawnHearts(count: 2)
+            showBubble("sojaane dooo", duration: 3.2, lockFor: 3.0)
+        } else if petStreakCount == 5 {
             spawnHearts(count: 3)
             showBubble("go easy there arshleen", duration: 3.4, lockFor: 3.0)
         } else if petStreakCount >= 10 {
@@ -909,9 +930,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         playVoice()
-        if action == .sleep {
-            switchAction(.idle, duration: 3.5)
-        }
     }
 
     private func handleDoubleClick() {
@@ -1219,6 +1237,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !quietMode && action != .sleep && action != .dangle && !manuallyHidden && !hiddenForFullscreen {
                 showBubble(NotesStore.randomNote(), duration: 4.5)
                 spawnHearts(count: 2)
+            }
+        }
+
+        // 2 AM - 5 AM check-in: Usagi curls up and tells her to sleep
+        lateNightCheckCountdown -= dt
+        if lateNightCheckCountdown <= 0 {
+            lateNightCheckCountdown = 900 // every 15 minutes
+            let hour = Calendar.current.component(.hour, from: Date())
+            if hour >= 2 && hour < 5 && action != .sleep && action != .dangle && !manuallyHidden && !hiddenForFullscreen {
+                switchAction(.sleep, duration: 16.0)
+                if !quietMode {
+                    showBubble("arshleen sojaaao", duration: 4.5)
+                }
             }
         }
 
